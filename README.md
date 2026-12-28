@@ -1,4 +1,4 @@
-# E and C
+# E & C
 
 A shared planner for two people.
 
