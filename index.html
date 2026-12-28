@@ -699,6 +699,7 @@ function settle(){
   loaded=COLS.every(c=>got.has(c));
   const r=!broken&&!denied&&COLS.every(c=>fresh.has(c));
   if(r&&!ready){ready=true;slow=false;retries=0;clearTimeout(timer);setNote();dirty=true;}
+  maybeSeed();
   schedule();
 }
 /* Anyone can sign in with any Google account. The first two accounts to sign in become the
@@ -732,6 +733,7 @@ function openSpace(){
     cfg=snap.exists?(snap.data()||{}):{};cfgKnown=true;
     setPeople(Array.isArray(cfg.people)?cfg.people.filter(p=>p&&p.id&&p.name).slice(0,2).map(p=>({id:String(p.id),name:String(p.name)})):[]);
     me=(cfg.claims||{})[uid]||'';if(me&&!PEOPLE.some(p=>p.id===me))me='';
+    maybeSeed();
     schedule();
   },onErr));
   COLS.forEach(c=>dataSubs.push(db.collection(c).onSnapshot(snap=>{
@@ -755,6 +757,29 @@ function start(u){
     schedule();
   },e=>{if(e&&e.code==='permission-denied')off=true;else broken=true;clearTimeout(timer);setNote();render();}));
 }
+/* ---------- starter content ----------
+   Loaded once into a space that does not have it yet, so nobody has to type it in.
+   "chulu" stands for the first person in the space and "erin" for the second. */
+const STARTER={"prompts/r1":{"group":"review","text":"What changed you this year and made you better?","order":1},"prompts/r2":{"group":"review","text":"What did you learn about yourself this year?","order":2},"prompts/r3":{"group":"review","text":"What were you looking forward to this year that turned out different?","order":3},"prompts/r4":{"group":"review","text":"What was your favourite thing about this year?","order":4},"prompts/r5":{"group":"review","text":"What made this year what it was?","order":5},"prompts/r6":{"group":"review","text":"What do you hope carries into next year?","order":6},"prompts/d1":{"group":"dreams","text":"What are we dreaming about?","order":1},"prompts/d2":{"group":"dreams","text":"What passion projects do we want to start?","order":2},"prompts/d3":{"group":"dreams","text":"What is going to build us this year?","order":3},"prompts/d4":{"group":"dreams","text":"Who do we hope to become as people?","order":4},"prompts/d5":{"group":"dreams","text":"What do we hope to achieve in our purpose this year, in what we do and who we are?","order":5},"budget/w_venue":{"group":"wedding","label":"Venue hire","amount":40000,"note":"Constantia or Stellenbosch on a Monday. Venues in South Africa usually cost R40 000 to R150 000, and weekdays cost less. Ask early if outside food is allowed.","order":1},"budget/w_serving":{"group":"wedding","label":"Serving staff, warmers and outside food fee","amount":5000,"note":"An allowance. Many venues charge a fee when you bring your own food.","order":2},"budget/w_photos":{"group":"wedding","label":"Photos and video","amount":22000,"note":"A full day with one photographer.","order":3},"budget/w_flowers":{"group":"wedding","label":"Flowers and decor","amount":18000,"note":"Lots of colour.","order":4},"budget/w_dress":{"group":"wedding","label":"Dress and alterations","amount":12000,"note":"","order":5},"budget/w_suit":{"group":"wedding","label":"Suit","amount":6000,"note":"","order":6},"budget/w_hair":{"group":"wedding","label":"Hair and make-up","amount":4000,"note":"","order":7},"budget/w_bands":{"group":"wedding","label":"Wedding bands","amount":8000,"note":"","order":8},"budget/w_cake":{"group":"wedding","label":"Cake or dessert","amount":4000,"note":"","order":9},"budget/w_music":{"group":"wedding","label":"DJ, sound and MC","amount":8000,"note":"","order":10},"budget/w_invites":{"group":"wedding","label":"Invitations and printing","amount":3000,"note":"","order":11},"budget/w_officer":{"group":"wedding","label":"Marriage officer and paperwork","amount":2500,"note":"","order":12},"budget/w_transport":{"group":"wedding","label":"Transport on the day","amount":5000,"note":"","order":13},"budget/w_extra":{"group":"wedding","label":"Extra for surprises","amount":14000,"note":"About 10% on top, because something always comes up.","order":14},"budget/h_package":{"group":"honeymoon","label":"Zanzibar package for two: 14 nights, flights, breakfast and dinner","amount":84000,"note":"7 night packages cost about R20 000 to R30 000 each with flights from Johannesburg, so 14 nights is roughly R42 000 each. Flying from Cape Town can cost more. One week instead of two brings this down to about R55 000.","order":1},"budget/h_insurance":{"group":"honeymoon","label":"Zanzibar visitor insurance (required)","amount":800,"note":"US$22 each for South Africans, bought online before you fly.","order":2},"budget/h_levy":{"group":"honeymoon","label":"Hotel levy paid at the resort","amount":2400,"note":"About US$5 each per night.","order":3},"budget/h_spending":{"group":"honeymoon","label":"Spending money and outings","amount":12000,"note":"","order":4},"budget/h_passports":{"group":"honeymoon","label":"Passports","amount":1300,"note":"An allowance for two. No visa is needed for up to 90 days, but each passport must be valid for 6 months after the trip.","order":5},"milestones/engaged":{"label":"Engaged by","date":"2027-04-30","kind":"engagement"},"milestones/wedding":{"label":"Wedding day","date":"2027-11-01","kind":"wedding","note":"The first Monday in November for now. Change it when the venue is booked."},"standards/c_god":{"who":"chulu","text":"Time with God at 5am","cadence":"daily","at":1},"standards/c_save":{"who":"chulu","text":"Saved what I said I would save","cadence":"monthly","at":2},"standards/c_diet":{"who":"chulu","text":"Kept to my eating plan","cadence":"monthly","at":3},"standards/e_save":{"who":"erin","text":"Saved what I said I would save","cadence":"monthly","at":1}};
+let seeding=false;
+function maybeSeed(){
+  if(seeding||!ready||!cfgKnown||PEOPLE.length<2||(cfg&&cfg.seeded))return;
+  seeding=true;
+  const whoMap={chulu:PEOPLE[0].id,erin:PEOPLE[1].id},norm=x=>String(x||'').trim().toLowerCase();
+  const keyOf={prompts:x=>x.group+'|'+norm(x.text),budget:x=>x.group+'|'+norm(x.label),standards:x=>x.who+'|'+norm(x.text),milestones:x=>norm(x.label)};
+  const b=fs.batch();
+  Object.keys(STARTER).forEach(path=>{
+    const parts=path.split('/'),col=parts[0],id=parts[1],d=Object.assign({},STARTER[path]),have=S[col]||{};
+    if(d.who&&whoMap[d.who])d.who=whoMap[d.who];
+    if(have[id])return;
+    const k=keyOf[col];
+    if(k&&Object.values(have).some(x=>k(x)===k(d)))return;
+    b.set(fs.doc(SPACE+'/'+col+'/'+id),d);
+  });
+  b.set(fs.doc(SPACE),{seeded:1},{merge:true});
+  b.commit().then(()=>{seeding=false;},e=>{seeding=false;fail(e);});
+}
+
 function signIn(){
   if(!FB)return;signErr='';
   const prov=new FB.auth.GoogleAuthProvider();prov.setCustomParameters({prompt:'select_account'});
